@@ -1,0 +1,28 @@
+# Python environments and local tooling
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+.scratch/
+outputs/
+
+# Local credentials, session identity, receipts and personal data
+.env
+.env.*
+*.dpapi
+.protected-*
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite*-*
+*.pending
+*.pending/
+*.session
+*.port
+*.log
+*.lnk
+backups/
+SpecTracker/

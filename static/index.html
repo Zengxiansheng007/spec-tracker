@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spec 管理台</title>
+<link rel="icon" href="/mark.svg">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header><div class="wrap top">
+  <div class="brand"><img src="/mark.svg" width="38" height="38" alt="">Spec 管理台</div>
+  <span class="location">本地工作区</span>
+  <div class="actions"><button id="sync" data-icon="refresh">手动同步</button><button class="primary" id="add" data-icon="plus">补录 Spec</button><button id="exit" data-icon="exit" title="保存并停止本机服务">保存并退出</button></div>
+</div></header>
+<main class="wrap">
+  <div class="title"><h1>规格清单</h1><div id="last" role="status">正在读取本机数据…</div></div>
+  <div class="bar">
+    <div id="states" role="group" aria-label="规格状态">
+      <button data-state="open" aria-pressed="true">未关闭 <span>0</span></button>
+      <button data-state="closed" aria-pressed="false">已关闭 <span>0</span></button>
+      <button data-state="all" aria-pressed="false">全部 <span>0</span></button>
+      <button data-state="review" aria-pressed="false">待确认 <span>0</span></button>
+    </div>
+    <label class="filter"><i data-icon="repo"></i><select id="repo" aria-label="筛选仓库"><option value="">全部仓库</option></select><i data-icon="down"></i></label>
+  </div>
+  <div id="report" role="status" hidden></div>
+  <div class="warning" id="warning" role="alert" hidden></div>
+  <div id="list"></div>
+  <section id="empty" hidden>
+    <svg viewBox="0 0 360 176" class="illus" aria-hidden="true">
+      <defs>
+       <pattern id="dot" width="13" height="13" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#d7dafa"/></pattern>
+       <linearGradient id="paper" x1=".4" y1="0" x2=".7" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#f3f4ff"/></linearGradient>
+       <linearGradient id="folder" x2=".7" y2="1"><stop stop-color="#9499ff"/><stop offset="1" stop-color="#5a53e7"/></linearGradient>
+      </defs>
+      <ellipse cx="180" cy="89" rx="170" ry="73" fill="url(#dot)"/>
+      <ellipse cx="180" cy="151" rx="104" ry="9" fill="#eff0ff"/>
+      <g stroke-linejoin="round">
+        <path d="M106 136 94 61q-1-9 9-9h49l12 12h80q9 0 9 9l-7 66z" fill="#5145cd"/>
+        <g transform="rotate(-10 169 71)"><rect x="118" y="30" width="105" height="103" rx="9" fill="#e8e9ff" stroke="#c2c5ff"/></g>
+        <g transform="rotate(7 183 73)"><rect x="141" y="16" width="95" height="115" rx="9" fill="url(#paper)" stroke="#c1c6f6" stroke-width="1.5"/>
+        <path d="M158 37h38M158 51h59M158 63h44" stroke="#acb2fa" stroke-width="5" stroke-linecap="round"/>
+        <path d="M158 37h30" stroke="#6b61ed" stroke-width="5" stroke-linecap="round"/></g>
+        <path d="M107 143 97 89Q95 79 105 79h60l13-11h79q10 0 8 10l-13 65q-1 8-11 8H119q-10 0-12-8Z" fill="url(#folder)"/>
+        <path d="m163 106 17-8 17 8-17 8z" fill="white"/><path d="m164 114 16 8 16-8" stroke="#e4e4ff" stroke-width="3" fill="none" stroke-linecap="round"/>
+        <circle cx="245" cy="132" r="20" fill="#fff" stroke="#dedfff" stroke-width="2"/>
+        <path d="m237 132 6 6 11-12" stroke="#29b397" fill="none" stroke-width="4" stroke-linecap="round"/>
+        <path d="M80 66q0 10 10 10-10 0-10 10 0-10-10-10 10 0 10-10M262 26q0 12 12 12-12 0-12 12 0-12-12-12 12 0 12-12" fill="#9b96ff"/>
+      </g>
+    </svg>
+    <h2>还没有 Spec</h2>
+    <p>用 <code>to-spec</code> 发布后，规格会自动出现在这里。<br>已有历史规格？粘贴 GitHub 链接即可补录。</p>
+    <button id="emptyAdd" data-icon="plus" class="primary">补录 Spec</button>
+  </section>
+</main>
+<dialog id="modal" aria-labelledby="dialogTitle">
+<form id="edit">
+<div class="dialoghead"><h2 id="dialogTitle"></h2><button type="button" id="close" data-icon="close" aria-label="关闭"></button></div>
+<div id="input"></div>
+<p id="invalid" role="alert" hidden></p>
+<div class="buttons"><button type="button" id="cancel">取消</button><button type="button" id="exitEdit" hidden>保存并退出</button><button class="primary" id="submit"></button></div>
+</form>
+</dialog>
+<div role="status" id="toast" hidden></div>
+</body></html>

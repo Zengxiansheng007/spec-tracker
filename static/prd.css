@@ -8,7 +8,7 @@
 #prdGroups summary>.ico{margin-left:auto}
 #prdGroups details:not([open]) summary>.ico{transform:rotate(-90deg)}
 #prdGroups summary h2{flex:1}
-.prd-row{display:grid;grid-template-columns:minmax(0,1fr) 82px 134px 100px 18px;width:100%;padding:15px 22px;min-height:78px;height:auto;gap:14px;text-align:left;border:0;border-top:1px solid var(--line);border-radius:0;font-weight:400}
+.prd-row{display:grid;grid-template-columns:minmax(0,1fr) 122px 82px 134px 100px 18px;width:100%;padding:15px 22px;min-height:78px;height:auto;gap:14px;text-align:left;border:0;border-top:1px solid var(--line);border-radius:0;font-weight:400}
 .prd-info{display:block;min-width:0;overflow-wrap:anywhere}
 .prd-info strong,.prd-info small{display:block;overflow:hidden;text-overflow:ellipsis}
 .prd-info strong{font-size:15px}
@@ -42,3 +42,14 @@ body:has(#reader[open]){overflow:hidden}
 .decision{padding:10px 18px}
 .decision span{flex:1}
 .decision button{font-size:13px;padding:0 10px}
+
+.prd-filters{display:flex;gap:5px;align-items:center;margin:0 0 22px;flex-wrap:wrap}
+.prd-filters button{border:0;background:transparent;padding:0 12px;color:var(--muted)}
+.prd-filters [aria-pressed=true]{background:#e8e7ff;color:#4841c9}
+.prd-filters input{max-width:310px;margin-left:auto;padding:8px 14px}
+.prd-reason{color:#6257bb;white-space:normal}
+@media(max-width:840px){
+.prd-filters input{max-width:none;order:-1}
+.prd-filters button{padding:0 9px}
+.prd-reason{display:none}
+}

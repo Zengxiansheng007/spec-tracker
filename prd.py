@@ -5,6 +5,7 @@ from contextlib import closing
 from pathlib import Path
 
 from records import Invalid
+from prd_groups import requested
 from prd_sources import allowed, candidates, describe, key, projects, read, roots
 
 
@@ -48,7 +49,7 @@ class Library:
                 item = describe(path, text, ref)
                 if item:
                     uid = key(str(path))
-                    docs[uid] = dict(item, path=str(path), id=uid)
+                    docs[uid] = dict(item, path=str(path), id=uid, groups=requested(text, item))
         items, review = [], []
         for uid, doc in docs.items():
             if not allowed(Path(doc["path"]), scope):

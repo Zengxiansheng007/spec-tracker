@@ -29,7 +29,7 @@
   }
   $('readerClose').onclick=()=>reader.close();
 
-  function line(item) {
+  function line(item, reason) {
     const row=button('',()=>read(item),'prd-row');
     const info=node('span','prd-info');
     info.append(node('strong','',item.title),node('small','',item.summary));
@@ -38,30 +38,49 @@
       why.title=item.interview;
       info.append(why);
     }
-    row.append(info,node('code','',item.version),node('span','flag '+(item.review==='已确认'?'':'cancelled'),item.review),
+    row.append(info,node('small','prd-reason',reason),node('code','',item.version),node('span','flag '+(item.review==='已确认'?'':'cancelled'),item.review),
       node('time','',item.date),node('span','arrow','›'));
     return row;
   }
+  const filters=node('div','prd-filters'), search=node('input'), folded=new Set();
+  let filter='全部';
+  search.type='search';
+  search.placeholder='搜索名称、简介或分组';
+  search.oninput=()=>renderList();
+  const options=['全部','Skill','普通项目','待归类'];
+  const tabs=options.map(label=>button(label,()=>{filter=label;renderList();}));
+  filters.append(...tabs,search);
+  $('prdGroups').before(filters);
+
   function renderList() {
+    tabs.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(filter===options[i])));
     const target=$('prdGroups'), groups=new Map();
     target.replaceChildren();
     $('prdCount').textContent=listing.items.length+' 份';
     for(const item of listing.items) {
-      const name=item.project || '待归类';
-      if(!groups.has(name)) groups.set(name,[]);
-      groups.get(name).push(item);
+      const entries=Object.entries(item.groups);
+      if(!entries.length) entries.push(['待归类','待归类']);
+      for(const [name,reason] of entries) {
+        const category=name.startsWith('项目/')?'普通项目':name.split('/')[0];
+        if(filter!=='全部' && filter!==category) continue;
+        const fields=[name,reason,item.title,item.summary];
+        if(!fields.join(' ').toLowerCase().includes(search.value.trim().toLowerCase())) continue;
+        if(!groups.has(name)) groups.set(name,[]);
+        groups.get(name).push({item,reason});
+      }
     }
     for(const [name,items] of groups) {
       const group=node('details','repo');
-      group.open=true;
+      group.open=!folded.has(name);
+      group.ontoggle=()=>{if(group.isConnected) group.open?folded.delete(name):folded.add(name);};
       const header=node('summary','repohead');
       const mark=node('i');
       mark.append(icon('repo'));
-      header.append(mark,node('h2','',name),node('small','muted',items.length+' 份'),icon('down'));
-      group.append(header,...items.map(line));
+      header.append(mark,node('h2','',name.replace('项目/','普通项目 · ').replace('Skill/','Skill · ')),node('small','muted',items.length+' 份'),icon('down'));
+      group.append(header,...items.map(({item,reason})=>line(item,reason)));
       target.append(group);
     }
-    if(listing.candidates.length) {
+    if(filter==='全部' && listing.candidates.length) {
       const box=node('details','repo');
       box.open=true;
       box.append(node('summary','repohead','来源待核对与本机决定'));
@@ -77,7 +96,7 @@
       }
       target.append(box);
     }
-    if(!groups.size) target.append(node('p','none','暂无 PRD，点击「查找范围」选择人工稿。'));
+    if(!groups.size) target.append(node('p','none',listing.items.length?'未找到匹配的 PRD。':'暂无 PRD，点击「查找范围」选择人工稿。'));
   }
   function show(result) {
     listing=result;

@@ -112,3 +112,30 @@ class Reader(unittest.TestCase):
         self.enter()
         expect(self.page.get_by_text("新加入", exact=True)).to_be_visible()
         expect(self.page.get_by_text("不得加入")).to_have_count(0)
+
+
+    def draft(self, name, fields="", version="v0.1", text="规则正文"):
+        return self.write("docs/requirements/"+name+".md", "# "+name+"\n生成工具：grill-with-docs\n"
+                          "版本："+version+"\n送审日期：2026-12-01\n"+fields+"\n\n"+text)
+
+    def test_group(self):
+        self.draft("普通", "项目：阅读器", text="可以使用 alpha 阅读。")
+        self.draft("共用", "关联 Skill：alpha、beta")
+        self.draft("混合", "项目：阅读器\n需修改 Skill：beta")
+        self.draft("未归档")
+        self.enter()
+        self.choose(self.root)
+        expect(self.page.locator("#prdCount")).to_have_text("4 份")
+        rows = self.page.locator(".prd-row")
+        expect(rows).to_have_count(6)
+        self.button("Skill").click()
+        expect(rows).to_have_count(3)
+        self.page.get_by_placeholder("搜索名称、简介或分组").fill("alpha")
+        expect(rows).to_have_count(1)
+        rows.click()
+        self.button("关闭阅读栏").click()
+        expect(rows).to_have_count(1)
+        self.page.get_by_placeholder("搜索名称、简介或分组").clear()
+        self.button("待归类").click()
+        expect(rows).to_have_count(1)
+        expect(rows).to_contain_text("未归档")

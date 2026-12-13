@@ -1,35 +1,11 @@
-"""User-local PRD catalogue. Only metadata is persisted, never manuscript bodies."""
-import hashlib
+"""Transactional catalogue shared by page and offline delivery."""
 import json
-import re
 import sqlite3
 from contextlib import closing
-from datetime import datetime
 from pathlib import Path
 
 from records import Invalid
-
-
-def key(text):
-    return hashlib.sha256(text.encode()).hexdigest()
-
-
-def field(text, label):
-    match = re.search(rf"(?mi)^(?:- )?(?:{label})[：:][ \t]*(.+)$", text)
-    return match[1].strip() if match else ""
-
-
-def describe(path, text):
-    title = re.search(r"(?m)^# (.+)$", text)
-    version = re.search(r"\bv\d+(?:\.\d+)+", text[:700])
-    summary = next((s.strip() for s in text.split("\n\n")
-                    if s.strip() and not s.startswith(("#", "**", "<", "-", "["))
-                    and not re.match(r"^\S{1,14}[：:]", s)), "")
-    return dict(title=title[1].strip() if title else path.stem,
-                summary=(field(text, "简介") or summary.split("\n")[0])[:140],
-                project=field(text, "项目"), version=version[0] if version else "未标版次",
-                date=field(text, "送审日期") or datetime.fromtimestamp(path.stat().st_mtime).date().isoformat(),
-                review="待确认")
+from prd_sources import allowed, candidates, describe, key, projects, read, roots
 
 
 class Library:
@@ -45,28 +21,48 @@ class Library:
             if write:
                 con.execute("BEGIN IMMEDIATE")
             row = con.execute("SELECT data FROM library WHERE id=1").fetchone()
-            state = json.loads(row[0]) if row else {"paths": [], "docs": {}}
+            state = json.loads(row[0]) if row else {"docs": {}}
             result = self.dispatch(state, action, data)
             if write:
                 con.execute("INSERT OR REPLACE INTO library VALUES(1,?)", (json.dumps(state),))
             return result
 
     def dispatch(self, state, action, data):
+        choices = roots(state, data if action == "scope" else None)
+        scope = {Path(p): active for p, active in choices.items()}
+        decisions = state.setdefault("decisions", {})
+        docs = state["docs"]
         if action == "read":
-            doc = state["docs"][data["id"]]
-            return {"body": Path(doc["path"]).read_text(encoding="utf-8-sig")}
-        if action == "scope":
-            for value in data["paths"]:
-                path = Path(value).resolve()
-                if not path.is_file() or path.suffix.lower() != ".md":
-                    raise Invalid("请选择人工稿 Markdown 文件。")
-                if str(path) not in state["paths"]:
-                    state["paths"].append(str(path))
+            doc = docs[data["id"]]
+            file = Path(doc["path"]).resolve()
+            if not allowed(file, scope) or not included(doc, decisions):
+                raise Invalid("不在当前查找范围。")
+            return {"body": read(file)}
+        if action == "decide":
+            uid = data["id"]
+            if docs[uid]["origin"] != "来源待核对" or data["choice"] not in ("include","ignore",""):
+                raise Invalid("请重新核对来源。")
+            decisions[uid] = data["choice"]
         if action in ("scope", "sync"):
-            for value in state["paths"]:
-                path = Path(value)
-                text = path.read_text(encoding="utf-8-sig")
-                if field(text, "生成工具") == "grill-with-docs":
-                    uid = key(value)
-                    state["docs"][uid] = dict(describe(path, text), path=value, id=uid)
-        return {"items": list(state["docs"].values()), "paths": state["paths"]}
+            for path, text, ref in candidates(scope):
+                item = describe(path, text, ref)
+                if item:
+                    uid = key(str(path))
+                    docs[uid] = dict(item, path=str(path), id=uid)
+        items, review = [], []
+        for uid, doc in docs.items():
+            if not allowed(Path(doc["path"]), scope):
+                continue
+            if doc["origin"] == "来源待核对":
+                review.append(dict(id=uid, title=doc["title"], path=doc["path"],
+                                   choice=decisions.get(uid,"")))
+            if included(doc, decisions):
+                items.append(doc)
+        available = dict(choices)
+        if not state.get("configured"):
+            available.update({str(p): False for p in projects()})
+        return {"items": items, "roots": available, "candidates": review}
+
+
+def included(doc, choices):
+    return doc["origin"] != "来源待核对" or choices.get(doc["id"]) == "include"

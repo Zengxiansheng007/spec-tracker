@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const $ = byId, reader = $('reader'), paper = $('prdPaper');
-  let listing = {items: [], paths: []};
+  let listing = {items: [], roots: {}, candidates: []};
   const request = (action, data={}) => api('prd', {action, ...data});
   function button(label, onClick, css='') {
     const el = node('button', css, label);
@@ -33,6 +33,11 @@
     const row=button('',()=>read(item),'prd-row');
     const info=node('span','prd-info');
     info.append(node('strong','',item.title),node('small','',item.summary));
+    if(item.origin==='由访谈记录匹配') {
+      const why=node('small','',item.origin+' · '+item.interview);
+      why.title=item.interview;
+      info.append(why);
+    }
     row.append(info,node('code','',item.version),node('span','flag '+(item.review==='已确认'?'':'cancelled'),item.review),
       node('time','',item.date),node('span','arrow','›'));
     return row;
@@ -56,6 +61,22 @@
       group.append(header,...items.map(line));
       target.append(group);
     }
+    if(listing.candidates.length) {
+      const box=node('details','repo');
+      box.open=true;
+      box.append(node('summary','repohead','来源待核对与本机决定'));
+      for(const candidate of listing.candidates) {
+        const row=node('div','decision');
+        row.append(node('span','',candidate.title+' · '+candidate.path));
+        function decide(choice) {
+          request('decide',{id:candidate.id,choice}).then(show).catch(err=>notify(err.message));
+        }
+        if(candidate.choice) row.append(button(candidate.choice==='ignore'?'撤销忽略':'撤销收录',()=>decide('')));
+        else row.append(button('收录',()=>decide('include')),button('忽略',()=>decide('ignore')));
+        box.append(row);
+      }
+      target.append(box);
+    }
     if(!groups.size) target.append(node('p','none','暂无 PRD，点击「查找范围」选择人工稿。'));
   }
   function show(result) {
@@ -66,8 +87,18 @@
     const extra=node('textarea');
     extra.setAttribute('aria-label','补充目录或文件');
     extra.placeholder='每行一个本机路径';
-    showDialog('查找范围','保存并查找',[node('p','muted','补充目录或文件'),extra],async()=>{
-      show(await request('scope',{paths:extra.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}));
+    const options=node('div','scope-options');
+    for(const [path,active] of Object.entries(listing.roots)) {
+      const label=node('label'), check=node('input');
+      check.type='checkbox';
+      check.checked=active;
+      check.value=path;
+      label.append(check,path);
+      options.append(label);
+    }
+    showDialog('查找范围','保存并查找',[options,node('p','muted','补充目录或文件'),extra],async()=>{
+      const selected=Array.from(options.querySelectorAll(':checked'),c=>c.value);
+      show(await request('scope',{selected,paths:extra.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}));
       modal.close();
     });
   }
@@ -83,10 +114,11 @@
     $('prdPanel').hidden=!prd;
     $('prdTab').setAttribute('aria-pressed',String(prd));
     $('specTab').setAttribute('aria-pressed',String(!prd));
-    if(prd) reload(false);
+    if(prd) startup.then(()=>reload(false));
   }
   $('prdTab').onclick=()=>switchTab(true);
   $('specTab').onclick=()=>switchTab(false);
-  $('scope').onclick=scope;
+  $('scope').onclick=async()=>{await startup; scope();};
   $('prdSync').onclick=()=>reload(true);
+  const startup=reload(true);
 })();

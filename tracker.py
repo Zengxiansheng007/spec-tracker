@@ -29,6 +29,9 @@ def main():
     source.add_argument("--url")
     pub.add_argument("--published-at", help="Original UTC publication timestamp for a confirmed republish")
     commands.add_parser("list")
+    prd = commands.add_parser("prd", help="Local PRD delivery and catalogue")
+    prd.add_argument("operation", choices=("scope", "list", "register", "sync"))
+    prd.add_argument("receipt", nargs="?", default="-", type=str)
     add = commands.add_parser("import-token", help="Encrypt only the dedicated local Spec Tracker credential")
     add.add_argument("--source", type=Path, required=True, help="Path of the registered note")
     add.add_argument("--owner", required=True, help="Expected GitHub account")
@@ -37,6 +40,15 @@ def main():
     server.add_argument("--instance-id", required=True)
     args = parser.parse_args()
     store = Ledger(args.db.resolve())
+    if args.action == "prd":
+        from prd import Library
+        payload = {}
+        if args.operation in ("scope", "register"):
+            raw = sys.stdin.buffer.read(1048576) if args.receipt == "-" else Path(args.receipt).read_bytes()
+            payload = json.loads(raw.decode("utf-8-sig"))
+            if not isinstance(payload, dict):
+                raise Invalid("登记信息格式无效。")
+        return Library(store.db).request(dict(payload, action=args.operation))
     if args.action in (None, "serve"):
         from webapp import launch
         launch(store.db, getattr(args, "port_file", None), getattr(args, "instance_id", None))

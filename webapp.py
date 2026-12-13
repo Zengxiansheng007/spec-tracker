@@ -15,11 +15,13 @@ from github_api import GitHub
 from lifetime import Lifetime
 from records import Invalid, Ledger
 from service import Desk
+from prd import Library
 
-PROTOCOL = 3
+PROTOCOL = 4
 ROOT = Path(__file__).resolve().parent
 LOCAL = "127.0.0.1"
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/prd.js": ("prd.js", "text/javascript"), "/prd.css": ("prd.css", "text/css"),
           "/style.css": ("style.css", "text/css"), "/mark.svg": ("mark.svg", "image/svg+xml")}
 
 
@@ -93,6 +95,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path in ASSETS:
                 name, mime = ASSETS[self.path]
                 return self.send_bytes(200, (ROOT / "static" / name).read_bytes(), mime)
+            if self.path == "/api/prd":
+                return self.reply(self.server.library.request({"action": "list"}))
             if self.path == "/api/items":
                 return self.reply(self.listing())
             if self.path == "/api/progress":
@@ -119,6 +123,10 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data, dict):
                 raise Invalid("请求格式无效。")
             desk.active()
+            if self.path == "/api/prd":
+                if data.get("action") not in ("read", "scope", "list", "sync", "assign", "decide"):
+                    raise Invalid("未知清单操作。")
+                return self.reply(self.server.library.request(data))
             if self.path == "/api/exit":
                 desk.finish(data.get("edit"))
                 try:
@@ -157,6 +165,7 @@ def make_server(db, github, instance=None):
     server = LocalServer((LOCAL, 0), Handler)
     server.life = Lifetime()
     server.desk = desk
+    server.library = Library(db)
     server.identity = {"source_sha256": hashlib.sha256((ROOT / "tracker.py").read_bytes()).hexdigest(),
                        "protocol": PROTOCOL, "pid": os.getpid(), "database": str(db.resolve()),
                        "instance_id": instance or secrets.token_hex(16)}

@@ -7,14 +7,19 @@
 <link rel="icon" href="/mark.svg">
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
+<link rel="stylesheet" href="/prd.css">
+<script src="/prd.js" defer></script>
 </head>
 <body>
 <header><div class="wrap top">
   <div class="brand"><img src="/mark.svg" width="38" height="38" alt="">Spec 管理台</div>
-  <span class="location">本地工作区</span>
+  <nav class="tabs" aria-label="分区">
+    <button id="specTab" aria-pressed="true">规格清单</button>
+    <button id="prdTab" aria-pressed="false">PRD</button>
+  </nav>
   <div class="actions"><button id="sync" data-icon="refresh">手动同步</button><button class="primary" id="add" data-icon="plus">补录 Spec</button><button id="exit" data-icon="exit" title="保存并停止本机服务">保存并退出</button></div>
 </div></header>
-<main class="wrap">
+<main id="specPanel" class="wrap">
   <div class="title"><h1>规格清单</h1><div id="last" role="status">正在读取本机数据…</div></div>
   <div class="bar">
     <div id="states" role="group" aria-label="规格状态">
@@ -55,6 +60,18 @@
     <button id="emptyAdd" data-icon="plus" class="primary">补录 Spec</button>
   </section>
 </main>
+<main id="prdPanel" class="wrap" hidden>
+  <div class="title"><h1>PRD <small id="prdCount"></small></h1>
+    <div class="prd-tools"><button id="scope" data-icon="repo">查找范围</button>
+    <button id="prdSync" class="primary" data-icon="refresh">手动同步</button></div>
+  </div>
+  <p id="prdMessage" class="muted" role="status"></p>
+  <div id="prdGroups"></div>
+</main>
+<dialog id="reader" aria-label="阅读 PRD">
+  <div class="reader-bar"><b>PRD 原稿</b><button id="readerClose" data-icon="close" aria-label="关闭阅读栏">关闭</button></div>
+  <div id="prdPaper"></div>
+</dialog>
 <dialog id="modal" aria-labelledby="dialogTitle">
 <form id="edit">
 <div class="dialoghead"><h2 id="dialogTitle"></h2><button type="button" id="close" data-icon="close" aria-label="关闭"></button></div>

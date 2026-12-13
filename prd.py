@@ -1,13 +1,15 @@
 """Transactional catalogue shared by page and offline delivery."""
 import json
+import re
+from datetime import datetime
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
 from records import Invalid
 from prd_groups import ownership, names
-from prd_editions import scan, original, preview, availability, public_doc
-from prd_sources import allowed, projects, roots
+from prd_editions import scan, original, preview, availability, public_doc, combine, assemble
+from prd_sources import allowed, projects, roots, read
 
 
 class Library:
@@ -35,6 +37,9 @@ class Library:
         decisions = state.setdefault("decisions", {})
         docs = state["docs"]
         overrides = state.setdefault("overrides", {})
+        receipts = state.setdefault("receipts", {})
+        if action == "register":
+            return register(data, docs, scope, receipts)
         if action == "assign":
             uid = docs[data["id"]]["id"]
             if data.get("undo"):
@@ -62,7 +67,7 @@ class Library:
                 raise Invalid("请重新核对来源。")
             decisions[uid] = data["choice"]
         if action in ("scope", "sync"):
-            scan(docs, scope)
+            scan(docs, scope, receipts)
             availability(docs, scope)
         items, review = [], []
         for uid, doc in docs.items():
@@ -81,3 +86,33 @@ class Library:
 
 def included(doc, choices):
     return doc["origin"] != "来源待核对" or choices.get(doc["id"]) == "include"
+
+
+def register(data, docs, scope, receipts):
+    if data.get("event") != "review":
+        raise Invalid("仅登记实际送审的人工稿。")
+    path = Path(data["path"]).resolve()
+    if not allowed(path, scope):
+        return {"status": "excluded", "message": "请在查找范围中加入该项目。"}
+    text = read(path) if path.suffix.lower() == ".md" else ""
+    if not text:
+        raise Invalid("无法读取这份人工稿。")
+    if not re.fullmatch(r"v[0-9]+(?:\.[0-9]+)*", data.get("version","")):
+        raise Invalid("请提供人工稿版本。")
+    receipt = {k: data[k] for k in ("version","project","skills","document_id","sent") if k in data}
+    if not isinstance(receipt.get("skills", []),list) or any(
+            not isinstance(s,str) or not re.fullmatch("[a-z0-9-]+",s) for s in receipt.get("skills",[])):
+        raise Invalid("请提供有效的 Skill 名称。")
+    if any(not isinstance(v,str) for k,v in receipt.items() if k!="skills"):
+        raise Invalid("交付信息格式不正确。")
+    receipt.setdefault("sent", datetime.now().isoformat(timespec="seconds"))
+    datetime.fromisoformat(receipt["sent"])
+    previous = receipts.get(str(path))
+    if previous and previous["version"] == receipt["version"]:
+        receipt["sent"] = previous["sent"]
+    item = next(assemble(path, text, None, scope, receipt), None)
+    if not item:
+        raise Invalid("请提供完整的人工稿。")
+    receipts[str(path)] = receipt
+    combine(docs, item)
+    return {"status":"registered", "version":item["version"], "review":item["review"]}

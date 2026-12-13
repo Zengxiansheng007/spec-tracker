@@ -122,6 +122,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise Invalid("请求格式无效。")
             desk.active()
             if self.path == "/api/prd":
+                if data.get("action") not in ("read", "scope", "list", "sync", "assign", "decide"):
+                    raise Invalid("未知清单操作。")
                 return self.reply(self.server.library.request(data))
             if self.path == "/api/exit":
                 desk.finish(data.get("edit"))

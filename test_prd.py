@@ -235,6 +235,7 @@ class Reader(unittest.TestCase):
         self.button("PRD").click()
         self.page.locator(".prd-row").click()
         drawer = self.page.locator("#reader")
+        expect(drawer).to_be_visible()
         drawer.evaluate("el=>el.scrollTop=180")
         for name, value in [("执行附册","document_id"),("访谈记录","Q001"),("研究资料","验证可用"),
                             ("关联 Spec","移动端权限申请")]:
@@ -277,3 +278,62 @@ class Reader(unittest.TestCase):
         self.sync()
         expect(row).to_contain_text("已撤回")
         expect(row).to_be_disabled()
+
+
+    def cli(self, *args, data=None, db=None, code=0):
+        import json
+        import subprocess
+        import sys
+        task = subprocess.run([sys.executable, "-B", "tracker.py", "--db", str(db or self.db),
+                               "prd", *args], input=json.dumps(data), capture_output=True,
+                              encoding="utf-8", timeout=25)
+        self.assertEqual(task.returncode, code, task.stdout + task.stderr)
+        return json.loads(task.stdout)
+
+    def test_offline(self):
+        db = self.root / "offline.db"
+        self.cli("scope", data={"paths":[str(self.root)],"selected":[]}, db=db)
+        path = self.write("other/review.md", "# 即时登记\n\n第一版已完成。")
+        data = dict(path=str(path), version="v1.0", document_id="instant",
+                    sent="2026-12-12", event="review", project="记录")
+        for _ in range(2):
+            self.assertEqual(self.cli("register", data=data, db=db)["status"], "registered")
+        item, = self.cli("list", db=db)["items"]
+        self.assertEqual((item["title"], item["review"], item["history"]), ("即时登记", "待确认", []))
+
+    def test_switch(self):
+        calls = []
+        self.page.on("request", lambda r: calls.append(r.url))
+        self.draft("第一版", "文档标识：first", text="第一版原文\n\n"*80)
+        self.enter()
+        self.choose(self.root)
+        self.button("规格清单").click()
+        expect(self.button("手动同步")).to_be_enabled()
+        before = calls.count(self.url+"/api/sync")
+        path = self.draft("即时登记")
+        data = dict(path=str(path), version="v0.1", sent="2026-12-02", event="review")
+        self.cli("register", data=data)
+        self.draft("待查漏")
+        self.button("PRD").click()
+        expect(self.page.locator("#prdCount")).to_have_text("2 份")
+        self.page.locator(".prd-row").filter(has_text="第一版").click()
+        drawer = self.page.locator("#reader")
+        expect(drawer).to_be_visible()
+        drawer.evaluate("e=>e.scrollTop=360")
+        self.assertEqual(drawer.evaluate("e=>e.scrollTop"), 360)
+        self.remote.offline = True
+        self.draft("后续版", "文档标识：first", "v0.2", "新内容")
+        self.button("同步 PRD").click()
+        expect(self.page.locator("#prdCount")).to_have_text("3 份")
+        expect(drawer).to_contain_text("第一版原文")
+        self.assertEqual(drawer.evaluate("e=>e.scrollTop"), 360)
+        self.button("关闭阅读栏").click()
+        self.page.locator(".prd-row").filter(has_text="后续版").click()
+        expect(drawer).to_contain_text("新内容")
+        self.button("关闭阅读栏").click()
+        self.assertEqual(before,calls.count(self.url+"/api/sync"))
+        self.draft("尚未登记")
+        self.button("规格清单").click()
+        self.sync()
+        self.button("PRD").click()
+        expect(self.page.locator("#prdCount")).to_have_text("3 份")

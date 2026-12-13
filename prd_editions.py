@@ -103,6 +103,8 @@ def assemble(path, text, ref, scope, delivery=None):
     uid = key(str(project / identity) if identity else str(path))
     record = ref[1] if ref else ""
     item["version"] = delivery.get("version", item["version"])
+    if delivery:
+        item.update(origin="交付记录", project=delivery.get("project") or item["project"])
     item.update(id=uid, path=str(path), digest=key(text),
                 review=review(text, item["version"], record),
                 changes=evidence(path, item, scope), groups=requested(text, item),
@@ -110,7 +112,10 @@ def assemble(path, text, ref, scope, delivery=None):
     date = re.search(r"(\d{4})[ 年-]+(\d{1,2})[ 月-]+(\d{1,2})", text[:400])
     if date:
         item["date"] = "%04d-%02d-%02d" % tuple(map(int,date.groups()))
-    item["sent"] = item["date"]
+    item["sent"] = delivery.get("sent") or field(text, "送审日期") or item["date"]
+    item["date"] = item["sent"][:10]
+    for skill in delivery.get("skills", []):
+        item["groups"]["Skill/"+skill] = "需求涉及"
     item["checked"] = datetime.now().isoformat(timespec="seconds")
     item["access"] = access(text)
     if item["access"] == "受限":
@@ -127,10 +132,20 @@ def assemble(path, text, ref, scope, delivery=None):
                        sent="", appendix="", resources=resources(file, body, {}, ref, scope))
 
 
-def scan(docs, scope):
+def scan(docs, scope, receipts):
+    seen = set()
     for path, text, ref in candidates(scope):
-        for item in assemble(path, text, ref, scope):
+        seen.add(str(path))
+        receipt = receipts.get(str(path))
+        for item in assemble(path, text, ref, scope, receipt):
             combine(docs, item)
+    for value in receipts.keys() - seen:
+        path = Path(value).resolve()
+        if allowed(path, scope):
+            text = read(path)
+            if text:
+                for item in assemble(path, text, None, scope, receipts[value]):
+                    combine(docs, item)
 
 
 def resources(path, text, item, ref, scope):

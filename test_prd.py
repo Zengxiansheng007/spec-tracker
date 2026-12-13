@@ -212,3 +212,38 @@ class Reader(unittest.TestCase):
         self.write("另一个/docs/requirements/同名.md", file.read_text(encoding="utf-8"))
         self.choose(self.root / "另一个")
         expect(rows).to_have_count(2)
+
+
+    def test_preview(self):
+        import json
+        self.draft("选稿", text="历史目标\n[研究资料](../research/design.md)\n"
+                   "[实施规格](https://github.com/sample/mobile/issues/18)\n" + "正文段落\n\n"*80)
+        self.write("docs/requirements/agent/选稿.json", json.dumps({
+            "human_prd":{"path":"../选稿.md","content_version":"v0.1","document_id":"choice"}}))
+        self.write("docs/interviews/选稿.md", "# 访谈记录\n目标文档 [选稿 v0.1](../requirements/选稿.md)\n### Q001")
+        self.write("docs/research/design.md", "# 研究\n验证可用")
+        self.enter()
+        self.choose(self.root)
+        self.button("规格清单").click()
+        for repo in ("platform", "mobile"):
+            self.button("补录 Spec").first.click()
+            self.page.get_by_label("GitHub Issue 链接").fill(f"https://github.com/sample/{repo}/issues/18")
+            self.button("预览").click()
+            self.button("确认补录").click()
+            expect(self.page.get_by_role("dialog")).not_to_be_visible()
+        self.page.locator("#repo").select_option("sample/platform")
+        self.button("PRD").click()
+        self.page.locator(".prd-row").click()
+        drawer = self.page.locator("#reader")
+        drawer.evaluate("el=>el.scrollTop=180")
+        for name, value in [("执行附册","document_id"),("访谈记录","Q001"),("研究资料","验证可用"),
+                            ("关联 Spec","移动端权限申请")]:
+            self.button(name).click()
+            expect(self.page.locator("#modal")).to_contain_text(value)
+            self.button("关闭预览").click()
+            self.assertEqual(180, drawer.evaluate("el=>el.scrollTop"))
+        self.button("关联 Spec").click()
+        self.button("前往规格清单").click()
+        expect(self.page.locator("#repo")).to_have_value("sample/mobile")
+        expect(self.page.locator("#list")).to_contain_text("移动端权限申请")
+        expect(self.page.locator("#list .tickets")).to_be_visible()

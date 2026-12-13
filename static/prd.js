@@ -50,6 +50,53 @@
     }
     return section;
   }
+  function visitSpec(spec) {
+    modal.close();
+    reader.close();
+    switchTab(false);
+    selector.value=spec.repo;
+    state=spec.state;
+    expanded.add(spec.id);
+    render();
+    const target=Array.from($('list').querySelectorAll('article')).find(n=>n.dataset.id===spec.id);
+    target?.scrollIntoView({block:'center'});
+    target?.querySelector('a')?.focus({preventScroll:true});
+  }
+
+  function resources(item, edition) {
+    const bar=node('div','read-tools');
+    const refs=edition.resources || {};
+    for(const [label,targets] of Object.entries(refs)) {
+      targets.forEach((path,index)=>{
+        const btn=button(label+(targets.length>1?' '+(index+1):''), async()=>{
+          const content=[];
+          try {
+            if(label==='关联 Spec') {
+              const spec=records.find(r=>r.url.toLowerCase()===path.toLowerCase());
+              if(spec) content.push(node('p','muted',spec.repo+' · #'+spec.number),node('h3','',spec.title),
+                node('p','',spec.summary),button('前往规格清单',()=>visitSpec(spec),'primary'));
+              else content.push(node('p','','本机尚未收录这份规格。'),node('p','muted',path));
+            } else {
+              const result=await request('read',{id:item.id,version:edition.version,resource:label,index});
+              if(!result.body) {
+                btn.disabled=true;
+                btn.textContent=label+'暂不可用';
+                return;
+              }
+              content.push(markup(result.body));
+            }
+            if(!reader.open) return;
+            showDialog(label,'',content);
+            $('cancel').textContent='关闭预览';
+          } catch(err) {notify(err.message);}
+        });
+        bar.append(btn);
+      });
+    }
+    if(!refs['关联 Spec']) bar.append(node('small','muted','暂无关联 Spec'));
+    return bar;
+  }
+
   async function read(item, edition=item) {
     try {
       const result = await request('read',{id:item.id,version:edition.version});
@@ -59,7 +106,7 @@
       versions.forEach((v,i)=>select.add(new Option((i?'历史版本 · ':'最新送审 · ')+v.version+' '+v.review,i)));
       select.value=String(versions.indexOf(edition));
       select.onchange=()=>read(item,versions[Number(select.value)]);
-      paper.replaceChildren(select,node('p','muted',edition.version+' · '+edition.review+' · '+edition.date+
+      paper.replaceChildren(resources(item,edition),select,node('p','muted',edition.version+' · '+edition.review+' · '+edition.date+
         (edition.review==='已确认'?' 确认':' 送审')), ownership(item),markup(result.body));
       if(!reader.open) reader.showModal();
       reader.scrollTop = 0;

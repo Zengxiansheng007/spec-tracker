@@ -57,3 +57,10 @@ body:has(#reader[open]){overflow:hidden}
 .origins{font-size:13px;line-height:1.8;background:#f7f8fc;padding:14px;border-radius:10px;margin:15px 0}
 .origins button{font-size:12px;height:29px;margin:9px 7px 0 0;padding:0 10px}
 #input input+p{margin-top:16px}
+
+.read-tools{position:sticky;background:white;top:65px;display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:9px 0;border-bottom:1px solid var(--line);margin:0 0 18px}
+.read-tools button{height:32px;padding:0 10px;font-size:13px}
+.history{margin-bottom:10px;padding:7px 10px;max-width:100%;border:1px solid var(--line);border-radius:8px;background:white}
+#modal:has(.prd-body){width:min(720px,94vw)}
+#input .prd-body{max-height:58vh;overflow:auto}
+#input .prd-body h2{overflow-wrap:anywhere}

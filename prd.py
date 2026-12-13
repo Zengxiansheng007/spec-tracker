@@ -6,7 +6,7 @@ from pathlib import Path
 
 from records import Invalid
 from prd_groups import ownership, names
-from prd_editions import scan, original
+from prd_editions import scan, original, preview
 from prd_sources import allowed, projects, roots
 
 
@@ -51,6 +51,8 @@ class Library:
                              if v["version"] == data["version"]), None)
             if not selected:
                 raise Invalid("请重新选择版本。")
+            if "resource" in data:
+                return {"body": preview(selected, data, scope)}
             return {"body": original(selected, scope)}
         if action == "decide":
             uid = data["id"]

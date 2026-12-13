@@ -27,7 +27,7 @@ def review(text, version, record):
             continue
         if re.search(r"未确认|未获确认|不确认|待确认|^[- ]*\[ \]|汇总确认依据", line):
             continue
-        if re.search(r"文档版本确认依据.*用户.*确认|用户.*确认整份|^>\s*确认需求文档|用户原话.*确认 v|用户.*确认.{0,5}v[\d.]+ 人工稿", line):
+        if re.search(r"文档版本确认依据.*用户.*确认|用户.*确认整份|^>\s*确认需求文档|确认依据.*交付.*用户.*回复[“「]确认 v|用户原话.*确认 v|用户.*确认.{0,5}v[\d.]+ 人工稿", line):
             return "已确认"
     return "确认记录待核实" if "已确认" in text[:250] else "待确认"
 
@@ -111,6 +111,7 @@ def assemble(path, text, ref, scope, delivery=None):
     if date:
         item["date"] = "%04d-%02d-%02d" % tuple(map(int,date.groups()))
     item["sent"] = item["date"]
+    item["resources"] = resources(path, text, item, ref, scope)
     yield item
     for file, member, body in snapshots(path, ref, scope):
         version = re.search(r"v\d+(?:\.\d+)+", body[:600])
@@ -119,10 +120,42 @@ def assemble(path, text, ref, scope, delivery=None):
             yield dict(item, title=title[1] if title else item["title"], path=str(file), member=member,
                        version=version[0], digest=key(body), review=review(body, version[0], record),
                        date=datetime.fromtimestamp(file.stat().st_mtime).date().isoformat(),
-                       sent="", appendix="")
+                       sent="", appendix="", resources=resources(file, body, {}, ref, scope))
 
 
 def scan(docs, scope):
     for path, text, ref in candidates(scope):
         for item in assemble(path, text, ref, scope):
             combine(docs, item)
+
+
+def resources(path, text, item, ref, scope):
+    entries = {}
+
+    def add(label, value):
+        if value and value not in entries.setdefault(label, []):
+            entries[label].append(value)
+    add("执行附册", item.get("appendix"))
+    if ref:
+        add("访谈记录", str(ref[0]))
+    for source, body in [(path, text)] + ([(ref[0], ref[1])] if ref else []):
+        for label, target in links(source, body, scope):
+            if target.suffix.lower() not in (".md", ".txt", ".json"):
+                continue
+            if "研究" in label or "research" in target.parts:
+                add("研究资料", str(target))
+            if "访谈" in label and "interviews" in target.parts:
+                add("访谈记录", str(target))
+        for line in body.splitlines():
+            if re.search(r"关联\s*Spec|实施规格|规格发布|发布并回查|\[Spec\b", line, re.I):
+                for url in re.findall(r"https://github\.com/[\w.-]+/[\w.-]+/issues/\d+", line):
+                    add("关联 Spec", url)
+    return entries
+
+
+def preview(edition, data, scope):
+    files = edition.get("resources", {}).get(data["resource"], [])
+    target = Path(files[int(data["index"])]).resolve() if 0 <= int(data["index"]) < len(files) else None
+    if target and allowed(target, scope) and target.suffix in (".md", ".json", ".txt"):
+        return read(target)
+    return ""

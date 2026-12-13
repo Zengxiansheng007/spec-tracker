@@ -50,12 +50,18 @@
     }
     return section;
   }
-  async function read(item) {
+  async function read(item, edition=item) {
     try {
-      const result = await request('read',{id:item.id});
-      paper.replaceChildren(node('p','muted',item.version+' · '+item.review+' · '+item.date+
-        (item.review==='已确认'?' 确认':' 送审')), ownership(item),markup(result.body));
-      reader.showModal();
+      const result = await request('read',{id:item.id,version:edition.version});
+      const versions=[item,...item.history];
+      const select=node('select','history');
+      select.setAttribute('aria-label','历史版本');
+      versions.forEach((v,i)=>select.add(new Option((i?'历史版本 · ':'最新送审 · ')+v.version+' '+v.review,i)));
+      select.value=String(versions.indexOf(edition));
+      select.onchange=()=>read(item,versions[Number(select.value)]);
+      paper.replaceChildren(select,node('p','muted',edition.version+' · '+edition.review+' · '+edition.date+
+        (edition.review==='已确认'?' 确认':' 送审')), ownership(item),markup(result.body));
+      if(!reader.open) reader.showModal();
       reader.scrollTop = 0;
     } catch(err) { notify(err.message); }
   }

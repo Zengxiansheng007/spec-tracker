@@ -173,3 +173,42 @@ class Reader(unittest.TestCase):
         self.button("关闭阅读栏").click()
         expect(self.page.get_by_text("Skill · alpha")).to_be_visible()
         expect(self.page.locator("#prdCount")).to_have_text("1 份")
+
+
+    def test_editions(self):
+        import zipfile
+        root = self.root / "docs"
+        file = self.draft("导出", "文档标识：export\n状态：已确认", "v0.4")
+        log = self.write("docs/interviews/review.md", "# 访谈记录\n目标文档 [导出 v0.4](../requirements/导出.md)\n"
+                         "### Q001\n- 用户确认访谈汇总 v0.4\n")
+        for i in range(1, 5):
+            with zipfile.ZipFile(root / "interviews" / f"v0.{i}.zip", "w") as archive:
+                archive.writestr("docs/requirements/导出.md", f"# 旧名\n版本：v0.{i}\n\n历史第{i}版")
+            with log.open("a", encoding="utf-8") as f:
+                f.write(f"[v0.{i} 人工稿快照](v0.{i}.zip)\n")
+        self.enter()
+        self.choose(self.root)
+        rows = self.page.locator(".prd-row")
+        expect(rows).to_have_count(1)
+        expect(rows).to_contain_text("确认记录待核实")
+        with log.open("a", encoding="utf-8") as f:
+            f.write("文档版本确认依据：用户明确确认 v0.4 人工稿。\n")
+        self.sync()
+        expect(rows).to_contain_text("已确认")
+        rows.click()
+        versions = self.page.get_by_label("历史版本")
+        expect(versions.locator("option")).to_have_count(4)
+        versions.select_option(index=3)
+        expect(self.page.locator("#prdPaper")).to_contain_text("历史第1版")
+        self.button("关闭阅读栏").click()
+        self.draft("业务变更", "文档标识：export", "v0.5")
+        self.sync()
+        expect(rows).to_contain_text("v0.5")
+        expect(rows).to_contain_text("待确认")
+        rows.click()
+        versions.select_option(index=1)
+        expect(self.page.locator("#prdPaper")).to_contain_text("已确认")
+        self.button("关闭阅读栏").click()
+        self.write("另一个/docs/requirements/同名.md", file.read_text(encoding="utf-8"))
+        self.choose(self.root / "另一个")
+        expect(rows).to_have_count(2)

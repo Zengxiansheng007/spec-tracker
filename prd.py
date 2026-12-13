@@ -5,8 +5,9 @@ from contextlib import closing
 from pathlib import Path
 
 from records import Invalid
-from prd_groups import requested, evidence, ownership, names
-from prd_sources import allowed, candidates, describe, key, projects, read, roots
+from prd_groups import ownership, names
+from prd_editions import scan, original
+from prd_sources import allowed, projects, roots
 
 
 class Library:
@@ -46,19 +47,18 @@ class Library:
             file = Path(doc["path"]).resolve()
             if not allowed(file, scope) or not included(doc, decisions):
                 raise Invalid("不在当前查找范围。")
-            return {"body": read(file)}
+            selected = next((v for v in [doc, *doc["history"]]
+                             if v["version"] == data["version"]), None)
+            if not selected:
+                raise Invalid("请重新选择版本。")
+            return {"body": original(selected, scope)}
         if action == "decide":
             uid = data["id"]
             if docs[uid]["origin"] != "来源待核对" or data["choice"] not in ("include","ignore",""):
                 raise Invalid("请重新核对来源。")
             decisions[uid] = data["choice"]
         if action in ("scope", "sync"):
-            for path, text, ref in candidates(scope):
-                item = describe(path, text, ref)
-                if item:
-                    uid = key(str(path))
-                    docs[uid] = dict(item, path=str(path), id=uid, groups=requested(text, item),
-                                     changes=evidence(path, item, scope))
+            scan(docs, scope)
         items, review = [], []
         for uid, doc in docs.items():
             if not allowed(Path(doc["path"]), scope):

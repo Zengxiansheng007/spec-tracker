@@ -139,3 +139,37 @@ class Reader(unittest.TestCase):
         self.button("待归类").click()
         expect(rows).to_have_count(1)
         expect(rows).to_contain_text("未归档")
+
+
+    def sync(self):
+        self.button("手动同步").click()
+        expect(self.button("手动同步")).to_be_enabled()
+
+    def test_evidence(self):
+        import json
+        self.draft("交付", "项目：控制台", text="曾使用 alpha 完成工作。")
+        self.enter()
+        self.choose(self.root)
+        rows = self.page.locator(".prd-row")
+        expect(rows).to_have_count(1)
+        self.write("old/alpha/SKILL.md", "交稿")
+        self.write("new/alpha/SKILL.md", "交稿并登记")
+        self.write("docs/requirements/交付.changes.json", json.dumps([
+            dict(version="v0.1", skill="alpha", before="../../old/alpha/SKILL.md",
+                 after="../../new/alpha/SKILL.md")]))
+        self.sync()
+        expect(rows).to_have_count(2)
+        expect(self.page.get_by_text("实施时修改", exact=True)).to_be_visible()
+        rows.first.click()
+        self.button("更正归属").click()
+        self.page.get_by_label("关联 Skill").fill("beta")
+        self.button("保存归属").click()
+        self.button("关闭阅读栏").click()
+        self.enter()
+        expect(self.page.get_by_text("Skill · beta")).to_be_visible()
+        rows.first.click()
+        expect(self.page.get_by_text("手动归属与自动建议不同", exact=False)).to_be_visible()
+        self.button("撤销更正").click()
+        self.button("关闭阅读栏").click()
+        expect(self.page.get_by_text("Skill · alpha")).to_be_visible()
+        expect(self.page.locator("#prdCount")).to_have_text("1 份")

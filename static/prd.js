@@ -18,11 +18,43 @@
     }
     return doc;
   }
+  function ownership(item) {
+    const section=node('section','origins');
+    const display=groups=>Object.entries(groups).map(([k,v])=>k+' · '+v).join('，')||'待归类';
+    section.append(node('p','',display(item.groups)));
+    for(const [group,source] of Object.entries(item.changes || {}))
+      section.append(node('p','muted',group+' · '+source));
+    async function assign(data) {
+      show(await request('assign',{id:item.id,...data}));
+      const current=listing.items.find(x=>x.id===item.id);
+      section.replaceWith(ownership(current));
+    }
+    section.append(button('更正归属',()=>{
+      const fields=['项目','Skill'].map((kind,i)=>{
+        const field=node('input');
+        field.setAttribute('aria-label',['普通项目','关联 Skill'][i]);
+        field.placeholder='多个名称用顿号分隔';
+        const prefix=kind+'/';
+        field.value=Object.keys(item.groups).filter(k=>k.startsWith(prefix)).map(k=>k.slice(prefix.length)).join('、');
+        return field;
+      });
+      showDialog('更正归属','保存归属',[node('p','','普通项目'),fields[0],node('p','','关联 Skill'),fields[1]],async()=>{
+        await assign({project:fields[0].value,skills:fields[1].value});
+        modal.close();
+      });
+    }));
+    if(item.manual) {
+      section.append(button('撤销更正',()=>assign({undo:true}).catch(e=>notify(e.message))));
+      if(Object.keys(item.groups).sort().join()!==Object.keys(item.suggested).sort().join())
+        section.append(node('p','warning','手动归属与自动建议不同，已保留你的选择。自动建议 · '+display(item.suggested)));
+    }
+    return section;
+  }
   async function read(item) {
     try {
       const result = await request('read',{id:item.id});
       paper.replaceChildren(node('p','muted',item.version+' · '+item.review+' · '+item.date+
-        (item.review==='已确认'?' 确认':' 送审')), markup(result.body));
+        (item.review==='已确认'?' 确认':' 送审')), ownership(item),markup(result.body));
       reader.showModal();
       reader.scrollTop = 0;
     } catch(err) { notify(err.message); }

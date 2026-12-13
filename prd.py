@@ -5,7 +5,7 @@ from contextlib import closing
 from pathlib import Path
 
 from records import Invalid
-from prd_groups import requested
+from prd_groups import requested, evidence, ownership, names
 from prd_sources import allowed, candidates, describe, key, projects, read, roots
 
 
@@ -33,6 +33,14 @@ class Library:
         scope = {Path(p): active for p, active in choices.items()}
         decisions = state.setdefault("decisions", {})
         docs = state["docs"]
+        overrides = state.setdefault("overrides", {})
+        if action == "assign":
+            uid = docs[data["id"]]["id"]
+            if data.get("undo"):
+                overrides.pop(uid, None)
+            else:
+                overrides[uid] = (["项目/"+p for p in names(data["project"])] +
+                                  ["Skill/"+s for s in names(data["skills"])])
         if action == "read":
             doc = docs[data["id"]]
             file = Path(doc["path"]).resolve()
@@ -49,7 +57,8 @@ class Library:
                 item = describe(path, text, ref)
                 if item:
                     uid = key(str(path))
-                    docs[uid] = dict(item, path=str(path), id=uid, groups=requested(text, item))
+                    docs[uid] = dict(item, path=str(path), id=uid, groups=requested(text, item),
+                                     changes=evidence(path, item, scope))
         items, review = [], []
         for uid, doc in docs.items():
             if not allowed(Path(doc["path"]), scope):
@@ -58,7 +67,7 @@ class Library:
                 review.append(dict(id=uid, title=doc["title"], path=doc["path"],
                                    choice=decisions.get(uid,"")))
             if included(doc, decisions):
-                items.append(doc)
+                items.append(ownership(doc, overrides))
         available = dict(choices)
         if not state.get("configured"):
             available.update({str(p): False for p in projects()})

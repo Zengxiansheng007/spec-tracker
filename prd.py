@@ -6,7 +6,7 @@ from pathlib import Path
 
 from records import Invalid
 from prd_groups import ownership, names
-from prd_editions import scan, original, preview
+from prd_editions import scan, original, preview, availability, public_doc
 from prd_sources import allowed, projects, roots
 
 
@@ -51,6 +51,8 @@ class Library:
                              if v["version"] == data["version"]), None)
             if not selected:
                 raise Invalid("请重新选择版本。")
+            if doc.get("access") or selected.get("access") or not original(doc, scope):
+                raise Invalid("原稿暂不可用，请同步 PRD。")
             if "resource" in data:
                 return {"body": preview(selected, data, scope)}
             return {"body": original(selected, scope)}
@@ -61,15 +63,16 @@ class Library:
             decisions[uid] = data["choice"]
         if action in ("scope", "sync"):
             scan(docs, scope)
+            availability(docs, scope)
         items, review = [], []
         for uid, doc in docs.items():
             if not allowed(Path(doc["path"]), scope):
                 continue
-            if doc["origin"] == "来源待核对":
+            if doc["origin"] == "来源待核对" and not doc.get("access"):
                 review.append(dict(id=uid, title=doc["title"], path=doc["path"],
                                    choice=decisions.get(uid,"")))
             if included(doc, decisions):
-                items.append(ownership(doc, overrides))
+                items.append(public_doc(ownership(doc, overrides)))
         available = dict(choices)
         if not state.get("configured"):
             available.update({str(p): False for p in projects()})

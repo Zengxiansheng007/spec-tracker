@@ -100,10 +100,14 @@
   async function read(item, edition=item) {
     try {
       const result = await request('read',{id:item.id,version:edition.version});
+      if(!result.body) throw Error('原稿暂不可用，请同步 PRD。');
+      reader.dataset.uid=item.id;
+      reader.dataset.version=edition.version;
       const versions=[item,...item.history];
       const select=node('select','history');
       select.setAttribute('aria-label','历史版本');
       versions.forEach((v,i)=>select.add(new Option((i?'历史版本 · ':'最新送审 · ')+v.version+' '+v.review,i)));
+      versions.forEach((v,i)=>{ if(v.access) {select.options[i].disabled=true;select.options[i].text+=' · '+v.access;} });
       select.value=String(versions.indexOf(edition));
       select.onchange=()=>read(item,versions[Number(select.value)]);
       paper.replaceChildren(resources(item,edition),select,node('p','muted',edition.version+' · '+edition.review+' · '+edition.date+
@@ -112,12 +116,23 @@
       reader.scrollTop = 0;
     } catch(err) { notify(err.message); }
   }
+  const rescan=button('同步 PRD',()=>reload(true));
+  $('readerClose').before(rescan);
+  reader.onclose=()=>{paper.replaceChildren();};
   $('readerClose').onclick=()=>reader.close();
 
   function line(item, reason) {
     const row=button('',()=>read(item),'prd-row');
     const info=node('span','prd-info');
     info.append(node('strong','',item.title),node('small','',item.summary));
+    if(item.access) {
+      row.disabled=true;
+      info.append(node('small','',item.access+(item.problem?' · '+item.problem+' · 上次核实 '+date(item.checked):'')));
+      if(!item.problem) {
+        row.append(info,node('span','flag cancelled',item.access));
+        return row;
+      }
+    }
     if(item.origin==='由访谈记录匹配') {
       const why=node('small','',item.origin+' · '+item.interview);
       why.title=item.interview;
@@ -185,6 +200,14 @@
   }
   function show(result) {
     listing=result;
+    const current=listing.items.find(x=>x.id===reader.dataset.uid);
+    if(reader.open && (!current || current.access || ![current,...current.history].some(
+        v=>v.version===reader.dataset.version&&!v.access))) {
+      modal.close();
+      input.replaceChildren();
+      reader.close();
+      paper.replaceChildren();
+    }
     renderList();
   }
   function scope() {
@@ -208,10 +231,10 @@
   }
   async function reload(scan) {
     const syncButton=$('prdSync');
-    if(scan) syncButton.disabled=true;
+    if(scan) syncButton.disabled=rescan.disabled=true;
     try { show(await request(scan?'sync':'list')); }
     catch(err) { $('prdMessage').textContent=err.message; }
-    finally { if(scan) syncButton.disabled=false; }
+    finally { if(scan) syncButton.disabled=rescan.disabled=false; }
   }
   function switchTab(prd) {
     for(const name of ['sync','add','specPanel']) $(name).hidden=prd;

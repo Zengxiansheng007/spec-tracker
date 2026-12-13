@@ -111,6 +111,10 @@ def assemble(path, text, ref, scope, delivery=None):
     if date:
         item["date"] = "%04d-%02d-%02d" % tuple(map(int,date.groups()))
     item["sent"] = item["date"]
+    item["checked"] = datetime.now().isoformat(timespec="seconds")
+    item["access"] = access(text)
+    if item["access"] == "受限":
+        item.update(title=field(text, "公开标识") or "受限 PRD", summary=field(text, "访问说明") or "请联系原稿维护者")
     item["resources"] = resources(path, text, item, ref, scope)
     yield item
     for file, member, body in snapshots(path, ref, scope):
@@ -159,3 +163,33 @@ def preview(edition, data, scope):
     if target and allowed(target, scope) and target.suffix in (".md", ".json", ".txt"):
         return read(target)
     return ""
+
+
+def access(text):
+    if field(text, "访问|访问权限|可见性") in ("受限", "restricted"):
+        return "受限"
+    if field(text, "状态|原稿状态") == "已撤回" or re.search(r"(?m)^\*\*[^*\n]*· 已撤回\*\*", text[:250]):
+        return "已撤回"
+    return ""
+
+
+def availability(docs, scope):
+    for doc in docs.values():
+        for edition in [doc, *doc.get("history", [])]:
+            if edition.get("access") in ("已撤回","受限"):
+                continue
+            file = Path(edition["path"])
+            if not original(edition, scope):
+                edition["access"] = "原稿暂不可用"
+                edition["problem"] = ("文件缺失或目录不可读" if not file.is_file()
+                                      else "当前无法核对这版原件")
+            else:
+                edition["access"] = ""
+                edition.pop("problem", None)
+
+
+def public_doc(doc):
+    if doc.get("access") in ("受限", "已撤回"):
+        return dict(id=doc["id"], title=doc["title"], access=doc["access"], groups={},
+                    summary=doc["summary"] if doc["access"]=="受限" else "", history=[])
+    return {**doc, "history": [v for v in doc["history"] if v.get("access") not in ("受限","已撤回")]}

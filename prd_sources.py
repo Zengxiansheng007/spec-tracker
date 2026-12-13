@@ -36,7 +36,7 @@ def roots(state, save=None):
         selected = {Path(p).resolve() for p in save["selected"]}
         for value in save["paths"]:
             path = Path(value.strip('"')).resolve()
-            if not path.is_dir() and not (path.is_file() and path.suffix.lower()==".md"):
+            if not path.is_dir() and not (path.is_file() and path.suffix.lower() == ".md"):
                 raise Invalid("请填写存在的本机目录或 Markdown 文件路径。")
             selected.add(path)
         for path in {*candidates, *map(Path, choices), *selected}:
@@ -123,6 +123,8 @@ def describe(path, text, ref):
     title = title[1].strip() if title else path.stem
     version = re.search(r"\bv\d+(?:\.\d+)+", text[:700])
     explicit = field(text, "生成工具|来源|generator") == "grill-with-docs"
+    if field(text, "状态|交付状态") in ("未送审", "草稿", "内部草稿", "未交付"):
+        return None
     if re.search(r"访谈记录|访谈纪要|验证样例|阅读预览|执行附册|研究资料", title):
         return None
     if not explicit and not ref and not re.search("PRD|产品需求|需求文档|送审|待确认|^版本[：:]", text[:500], re.M):

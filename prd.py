@@ -1,8 +1,8 @@
 """Transactional catalogue shared by page and offline delivery."""
 import json
 import re
-from datetime import datetime
 import sqlite3
+from datetime import datetime
 from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
@@ -10,13 +10,12 @@ from uuid import uuid4
 from records import Invalid
 from prd_groups import ownership, names
 from prd_editions import scan, original, preview, availability, public_doc, combine, assemble, content_key, review
-from prd_sources import allowed, projects, roots, read
+from prd_sources import allowed, projects, roots, read, key
 
 
 class Library:
     def __init__(self, db):
         self.db = db.with_suffix(".prd.db")
-
         self.queue = db.with_suffix(".prd-pending")
 
     def enqueue(self, event):
@@ -69,6 +68,8 @@ class Library:
         if action == "register":
             if not state.get("configured"):
                 return {"status":"unconfigured"}
+            # A confirmation may arrive before the next UI sync, after storage recovers.
+            done.extend(self.replay(state, scope))
             return register(data, docs, scope, receipts)
         if action == "assign":
             uid = docs[data["id"]]["id"]
@@ -142,7 +143,19 @@ def register(data, docs, scope, receipts):
     if previous and previous["version"] == receipt["version"]:
         receipt.update(sent=previous["sent"])
         receipt = {**previous, **receipt}
-    if data.get("event") == "approve" and receipt.get("record"):
+    current = content_key(text)
+    if data["event"] == "review":
+        receipt.setdefault("submitted", current)
+    if data["event"] == "correction" and receipt.get("approval") and receipt.get("record"):
+        record = Path(receipt["record"]).resolve()
+        if allowed(record, scope):
+            # Carry confirmed typo edits only with the exact old and new manuscript hashes.
+            proof = f"已核实纯文字修正 {receipt['version']} {receipt.get('digest')} {key(text)}"
+            if proof in read(record).splitlines():
+                receipt.update(approval=current, submitted=current)
+    receipt["digest"] = key(text)
+    if (data["event"] == "approve" and receipt.get("record")
+            and receipt.get("submitted") == current):
         record = Path(receipt["record"]).resolve()
         if allowed(record, scope) and review(text, receipt["version"], read(record)) == "已确认":
             receipt["approval"] = content_key(text)

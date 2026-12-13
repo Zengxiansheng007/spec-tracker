@@ -81,7 +81,8 @@ def combine(docs, item):
         editions.update({v["version"]: v for v in previous.get("history", [])})
         editions[previous["version"]] = {k:v for k,v in previous.items() if k != "history"}
     old = editions.get(item["version"])
-    if not old or not item.get("member") or old.get("member"):
+    if (not old or not item.get("member") or old.get("member")
+            or old.get("access") == "原稿暂不可用"):
         editions[item["version"]] = item
     latest, *history = sorted(editions.values(), key=sort_key, reverse=True)
     docs[uid] = dict(latest, history=history)
@@ -90,7 +91,7 @@ def combine(docs, item):
 def content_key(text):
     plain = re.sub(r"(?m)^(状态[：:])(?:已确认|待确认)\s*$", r"\1", text)
     plain = re.sub(r"(·\s*)(?:已确认|待确认)(?=\*\*)", r"\1", plain)
-    return key(re.sub(r"\s+", "", plain))
+    return key("\n".join(line.strip() for line in plain.splitlines() if line.strip()))
 
 
 def assemble(path, text, ref, scope, delivery=None):
@@ -111,7 +112,7 @@ def assemble(path, text, ref, scope, delivery=None):
     appendix, human = companion(path, scope)
     identity = (delivery.get("document_id") or field(text, "文档标识|document_id")
                 or human.get("document_id"))
-    uid = key(str(project / identity) if identity else str(path))
+    uid = key(str(project) + "\n" + str(identity) if identity else str(path))
     record = ref[1] if ref else ""
     item["version"] = delivery.get("version", item["version"])
     if delivery:
@@ -142,10 +143,14 @@ def assemble(path, text, ref, scope, delivery=None):
         version = re.search(r"v\d+(?:\.\d+)+", body[:600])
         if version and version[0] != item["version"]:
             title = re.search(r"(?m)^# (.+)", body)
+            refs = resources(file, body, {}, ref, scope)
+            historical = (Path(member).parent / "agent" / (Path(member).stem + ".json")).as_posix()
+            if archived(file, historical):
+                refs["执行附册"] = [historical]
             yield dict(item, title=title[1] if title else item["title"], path=str(file), member=member,
                        version=version[0], digest=key(body), review=review(body, version[0], record),
                        date=datetime.fromtimestamp(file.stat().st_mtime).date().isoformat(),
-                       sent="", appendix="", resources=resources(file, body, {}, ref, scope))
+                       sent="", access=access(body), appendix="", resources=refs)
 
 
 def scan(docs, scope, receipts):
@@ -190,7 +195,13 @@ def resources(path, text, item, ref, scope):
 
 def preview(edition, data, scope):
     files = edition.get("resources", {}).get(data["resource"], [])
-    target = Path(files[int(data["index"])]).resolve() if 0 <= int(data["index"]) < len(files) else None
+    index = int(data["index"])
+    if not 0 <= index < len(files):
+        return ""
+    if edition.get("member") and data["resource"] == "执行附册":
+        archive = Path(edition["path"]).resolve()
+        return archived(archive, files[index]) if allowed(archive, scope) else ""
+    target = Path(files[index]).resolve()
     if target and allowed(target, scope) and target.suffix in (".md", ".json", ".txt"):
         return read(target)
     return ""

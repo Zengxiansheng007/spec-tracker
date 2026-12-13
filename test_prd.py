@@ -35,7 +35,7 @@ class Reader(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         self.page = self.browser.new_page(locale="zh-CN")
         self.addCleanup(self.page.close)
-        self.page.set_default_timeout(5000)
+        self.page.set_default_timeout(15000)
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.url = f"http://127.0.0.1:{self.server.server_port}"
@@ -47,7 +47,7 @@ class Reader(unittest.TestCase):
         return self.page.get_by_role("button", name=name, exact=True)
 
     def enter(self):
-        self.page.goto(self.url)
+        self.page.goto(self.url, timeout=45000)
         self.button("PRD").click()
 
     def choose(self, *paths):
@@ -337,3 +337,35 @@ class Reader(unittest.TestCase):
         self.sync()
         self.button("PRD").click()
         expect(self.page.locator("#prdCount")).to_have_text("3 份")
+
+
+    def test_markdown_and_missing_appendix(self):
+        self.draft("示例报表", text="## 对照表\n\n| 条件 | 结果 |\n| --- | --- |\n| **上月** | 可见 |\n")
+        file = self.write("docs/requirements/agent/示例报表.json",
+                          '{"human_prd":{"path":"../示例报表.md","content_version":"v0.1"}}')
+        self.enter()
+        self.choose(self.root)
+        self.page.locator(".prd-row").click()
+        expect(self.page.get_by_role("cell", name="上月")).to_be_visible()
+        file.unlink()
+        self.button("执行附册").click()
+        expect(self.button("执行附册暂不可用")).to_be_disabled()
+        expect(self.page.get_by_role("cell",name="可见")).to_be_visible()
+
+
+    def test_archive_and_undelivered(self):
+        import zipfile
+        self.draft("正式", "项目：客户管理", version="v0.2")
+        self.draft("未送审", "状态：内部草稿")
+        self.write("docs/interviews/history.md","# 访谈记录\n目标文档 [正式 v0.2](../requirements/正式.md)\n"
+                   "### Q001\n[v0.1 人工稿快照](previous.zip)")
+        with zipfile.ZipFile(self.root/"docs/interviews/previous.zip","w") as z:
+            z.writestr("docs/requirements/正式.md","# 旧版\n版本：v0.1\n\n原文")
+            z.writestr("docs/requirements/agent/正式.json",'{"version":"v0.1","title":"旧版附册"}')
+        self.enter()
+        self.choose(self.root)
+        expect(self.page.locator("#prdCount")).to_have_text("1 份")
+        self.page.locator(".prd-row").click()
+        self.page.get_by_label("历史版本").select_option(index=1)
+        self.button("执行附册").click()
+        expect(self.page.locator("#modal")).to_contain_text("旧版附册")

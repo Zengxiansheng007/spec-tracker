@@ -64,3 +64,12 @@ body:has(#reader[open]){overflow:hidden}
 #modal:has(.prd-body){width:min(720px,94vw)}
 #input .prd-body{max-height:58vh;overflow:auto}
 #input .prd-body h2{overflow-wrap:anywhere}
+
+.prd-body table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px;margin:16px 0}
+.prd-body th,.prd-body td{border:1px solid var(--line);text-align:left;padding:9px 12px;vertical-align:top}
+.prd-body th{background:#f4f5fc}
+.prd-body pre{white-space:pre-wrap;background:#f7f8fc;padding:14px;border-radius:8px;font-size:13px}
+.prd-body .ref-label{color:#534cb2}
+.prd-body h2:first-child{font-size:24px}
+#prdGroups .prd-row:disabled{cursor:default;opacity:1;background:#fafbfe}
+.read-tools button:disabled{cursor:default}

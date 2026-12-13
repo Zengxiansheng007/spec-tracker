@@ -9,12 +9,44 @@
     el.onclick = onClick;
     return el;
   }
+  function formatted(tag, value) {
+    const el=node(tag);
+    // Insert text nodes only. Links and embedded HTML in manuscripts never execute.
+    for(const part of value.split(/(\*\*[^*\n]+\*\*|\x60[^\x60\n]+\x60|\[[^\]\n]+\]\([^)]+\))/g)) {
+      if(part.startsWith('**') && part.endsWith('**')) el.append(node('strong','',part.slice(2,-2)));
+      else if(part.startsWith('\x60') && part.endsWith('\x60')) el.append(node('code','',part.slice(1,-1)));
+      else if(part.startsWith('[') && part.includes('](')) {
+        const ref=node('span','ref-label',part.slice(1,part.indexOf('](')));
+        ref.title=part.slice(part.indexOf('](')+2,-1);
+        el.append(ref);
+      } else el.append(part);
+    }
+    return el;
+  }
   function markup(text) {
-    const doc = node('div','prd-body');
+    const doc=node('div','prd-body');
+    let table, block;
     for(const line of text.split(/\r?\n/)) {
-      const heading = /^(#{1,5})\s+(.+)/.exec(line);
-      if(heading) doc.append(node(heading[1].length<3?'h2':'h3','',heading[2]));
-      else if(line.trim()) doc.append(node('p','',line));
+      if(line.startsWith('\x60\x60\x60')) {
+        block=block?null:node('pre');
+        if(block) doc.append(block);
+        continue;
+      }
+      if(block) { block.append(line+'\n'); continue; }
+      if(/^\s*\|.+\|\s*$/.test(line)) {
+        const cells=line.trim().slice(1,-1).split('|').map(v=>v.trim());
+        if(cells.every(s=>/^:?-+:?$/.test(s))) continue;
+        const tag=table?'td':'th';
+        if(!table) { table=node('table'); doc.append(table); }
+        const row=table.insertRow();
+        for(const value of cells) row.append(formatted(tag,value));
+        continue;
+      }
+      table=null;
+      if(!line.trim() || /^<a (id|name)=.*><\/a>$/.test(line)) continue;
+      const heading=/^(#{1,5})\s+(.+)/.exec(line);
+      if(heading) doc.append(formatted(heading[1].length<3?'h2':'h3',heading[2]));
+      else doc.append(formatted('p',line));
     }
     return doc;
   }
@@ -232,7 +264,11 @@
   async function reload(scan) {
     const syncButton=$('prdSync');
     if(scan) syncButton.disabled=rescan.disabled=true;
-    try { show(await request(scan?'sync':'list')); }
+    try {
+      const result=scan?await request('sync'):await api('prd');
+      $('prdMessage').textContent='';
+      show(result);
+    }
     catch(err) { $('prdMessage').textContent=err.message; }
     finally { if(scan) syncButton.disabled=rescan.disabled=false; }
   }

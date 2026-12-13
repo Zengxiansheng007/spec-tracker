@@ -82,3 +82,30 @@ class Delivery(unittest.TestCase):
         self.file.write_text("# 不收录", encoding="utf-8")
         self.assertEqual(self.submit("review")["status"],"excluded")
         self.assertEqual(self.items("sync"), [])
+
+
+    def test_stale_approval_and_typo(self):
+        self.record.write_text("文档版本确认依据：用户明确确认 v0.1 人工稿。",encoding="utf-8")
+        self.submit("review")
+        self.submit("approve")
+        self.file.write_text("# 报表\n\n状态：已确认\n\n金额包含税费。", encoding="utf-8")
+        self.submit("correction")
+        self.assertNotEqual(self.items()[0]["review"], "已确认")
+        self.submit("approve")
+        self.assertNotEqual(self.items()[0]["review"], "已确认")
+
+
+    def test_storage_recovers_between_review_and_approval(self):
+        store = self.db.with_suffix(".prd.db")
+        offline = store.rename(self.home / "unavailable")
+        store.mkdir()
+        try:
+            self.assertEqual(self.submit("review")["status"], "pending")
+        finally:
+            store.rmdir()
+            offline.rename(store)
+        self.record.write_text("文档版本确认依据：用户明确确认 v0.1 人工稿。", encoding="utf-8")
+        self.submit("approve")
+        item, = self.items("sync")
+        self.assertEqual(item["review"], "已确认")
+        self.assertEqual(item["history"], [])

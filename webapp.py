@@ -95,6 +95,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path in ASSETS:
                 name, mime = ASSETS[self.path]
                 return self.send_bytes(200, (ROOT / "static" / name).read_bytes(), mime)
+            if self.path == "/api/prd":
+                return self.reply(self.server.library.request({"action": "list"}))
             if self.path == "/api/items":
                 return self.reply(self.listing())
             if self.path == "/api/progress":

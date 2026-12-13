@@ -5,16 +5,38 @@ from datetime import datetime
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from uuid import uuid4
 
 from records import Invalid
 from prd_groups import ownership, names
-from prd_editions import scan, original, preview, availability, public_doc, combine, assemble
+from prd_editions import scan, original, preview, availability, public_doc, combine, assemble, content_key, review
 from prd_sources import allowed, projects, roots, read
 
 
 class Library:
     def __init__(self, db):
         self.db = db.with_suffix(".prd.db")
+
+        self.queue = db.with_suffix(".prd-pending")
+
+    def enqueue(self, event):
+        self.queue.mkdir(parents=True, exist_ok=True)
+        receipt = self.queue / (datetime.now().strftime("%Y%m%d%H%M%S%f-") + uuid4().hex + ".json")
+        temp = receipt.with_suffix(".tmp")
+        temp.write_text(json.dumps(event), encoding="utf-8")
+        temp.replace(receipt)
+
+    def replay(self, state, scope):
+        done = []
+        if state.get("configured"):
+            for file in sorted(self.queue.glob("*.json")):
+                try:
+                    event = json.loads(file.read_text(encoding="utf-8"))
+                    register(event, state["docs"], scope, state["receipts"])
+                    done.append(file)
+                except (OSError, Invalid, TypeError, KeyError, ValueError):
+                    continue
+        return done
 
     def request(self, data):
         self.db.parent.mkdir(parents=True, exist_ok=True)
@@ -26,12 +48,18 @@ class Library:
                 con.execute("BEGIN IMMEDIATE")
             row = con.execute("SELECT data FROM library WHERE id=1").fetchone()
             state = json.loads(row[0]) if row else {"docs": {}}
-            result = self.dispatch(state, action, data)
+            done = []
+            result = self.dispatch(state, action, data, done)
             if write:
                 con.execute("INSERT OR REPLACE INTO library VALUES(1,?)", (json.dumps(state),))
-            return result
+        for path in done:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass  # replay is idempotent
+        return result
 
-    def dispatch(self, state, action, data):
+    def dispatch(self, state, action, data, done):
         choices = roots(state, data if action == "scope" else None)
         scope = {Path(p): active for p, active in choices.items()}
         decisions = state.setdefault("decisions", {})
@@ -39,6 +67,8 @@ class Library:
         overrides = state.setdefault("overrides", {})
         receipts = state.setdefault("receipts", {})
         if action == "register":
+            if not state.get("configured"):
+                return {"status":"unconfigured"}
             return register(data, docs, scope, receipts)
         if action == "assign":
             uid = docs[data["id"]]["id"]
@@ -67,6 +97,7 @@ class Library:
                 raise Invalid("请重新核对来源。")
             decisions[uid] = data["choice"]
         if action in ("scope", "sync"):
+            done.extend(self.replay(state, scope))
             scan(docs, scope, receipts)
             availability(docs, scope)
         items, review = [], []
@@ -89,7 +120,7 @@ def included(doc, choices):
 
 
 def register(data, docs, scope, receipts):
-    if data.get("event") != "review":
+    if data.get("event") not in ("review", "approve", "correction"):
         raise Invalid("仅登记实际送审的人工稿。")
     path = Path(data["path"]).resolve()
     if not allowed(path, scope):
@@ -99,7 +130,7 @@ def register(data, docs, scope, receipts):
         raise Invalid("无法读取这份人工稿。")
     if not re.fullmatch(r"v[0-9]+(?:\.[0-9]+)*", data.get("version","")):
         raise Invalid("请提供人工稿版本。")
-    receipt = {k: data[k] for k in ("version","project","skills","document_id","sent") if k in data}
+    receipt = {k: data[k] for k in ("version","project","skills","document_id","sent","record") if k in data}
     if not isinstance(receipt.get("skills", []),list) or any(
             not isinstance(s,str) or not re.fullmatch("[a-z0-9-]+",s) for s in receipt.get("skills",[])):
         raise Invalid("请提供有效的 Skill 名称。")
@@ -109,7 +140,13 @@ def register(data, docs, scope, receipts):
     datetime.fromisoformat(receipt["sent"])
     previous = receipts.get(str(path))
     if previous and previous["version"] == receipt["version"]:
-        receipt["sent"] = previous["sent"]
+        receipt.update(sent=previous["sent"])
+        receipt = {**previous, **receipt}
+    if data.get("event") == "approve" and receipt.get("record"):
+        record = Path(receipt["record"]).resolve()
+        if allowed(record, scope) and review(text, receipt["version"], read(record)) == "已确认":
+            receipt["approval"] = content_key(text)
+            receipt["confirmed"] = data.get("sent", receipt["sent"])[:10]
     item = next(assemble(path, text, None, scope, receipt), None)
     if not item:
         raise Invalid("请提供完整的人工稿。")

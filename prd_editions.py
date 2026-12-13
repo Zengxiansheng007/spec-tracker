@@ -87,6 +87,12 @@ def combine(docs, item):
     docs[uid] = dict(latest, history=history)
 
 
+def content_key(text):
+    plain = re.sub(r"(?m)^(状态[：:])(?:已确认|待确认)\s*$", r"\1", text)
+    plain = re.sub(r"(·\s*)(?:已确认|待确认)(?=\*\*)", r"\1", plain)
+    return key(re.sub(r"\s+", "", plain))
+
+
 def assemble(path, text, ref, scope, delivery=None):
     item = describe(path, text, ref)
     if not item and not delivery:
@@ -96,6 +102,11 @@ def assemble(path, text, ref, scope, delivery=None):
         item = describe(path, "生成工具：grill-with-docs\n"+text, ref)
         if not item:
             return
+    if delivery.get("record"):
+        record_path = Path(delivery["record"]).resolve()
+        if allowed(record_path, scope):
+            ref = (record_path, read(record_path), "")
+            item["interview"] = str(record_path)
     project = next((p for p in path.parents if scope.get(p)), path.parent)
     appendix, human = companion(path, scope)
     identity = (delivery.get("document_id") or field(text, "文档标识|document_id")
@@ -114,6 +125,11 @@ def assemble(path, text, ref, scope, delivery=None):
         item["date"] = "%04d-%02d-%02d" % tuple(map(int,date.groups()))
     item["sent"] = delivery.get("sent") or field(text, "送审日期") or item["date"]
     item["date"] = item["sent"][:10]
+    if delivery:
+        item["review"] = review(text, item["version"], "")
+        if (delivery.get("approval") == content_key(text)
+                and review(text, item["version"], record) == "已确认"):
+            item.update(review="已确认", date=delivery["confirmed"])
     for skill in delivery.get("skills", []):
         item["groups"]["Skill/"+skill] = "需求涉及"
     item["checked"] = datetime.now().isoformat(timespec="seconds")

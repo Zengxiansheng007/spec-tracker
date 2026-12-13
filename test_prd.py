@@ -1,0 +1,82 @@
+"""Acceptance through the local browser and the offline delivery entry."""
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from playwright.sync_api import expect, sync_playwright
+
+from test_ui import Fixture
+from webapp import make_server
+
+
+class Reader(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        pw = sync_playwright().start()
+        cls.addClassCleanup(pw.stop)
+        cls.browser = pw.chromium.launch(headless=True)
+        cls.addClassCleanup(cls.browser.close)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.db = self.root / "test.db"
+        env = patch.dict(os.environ, CODEX_HOME=str(self.root))
+        env.start()
+        self.addCleanup(env.stop)
+        self.remote = Fixture()
+        self.server = make_server(self.db, self.remote)
+        self.addCleanup(self.server.server_close)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+        self.page = self.browser.new_page(locale="zh-CN")
+        self.addCleanup(self.page.close)
+        self.page.set_default_timeout(5000)
+        self.errors = []
+        self.page.on("pageerror", lambda e: self.errors.append(str(e)))
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def tearDown(self):
+        self.assertEqual([], self.errors)
+
+    def button(self, name):
+        return self.page.get_by_role("button", name=name, exact=True)
+
+    def enter(self):
+        self.page.goto(self.url)
+        self.button("PRD").click()
+
+    def choose(self, *paths):
+        self.button("查找范围").click()
+        self.page.get_by_label("补充目录或文件").fill("\n".join(map(str, paths)))
+        self.button("保存并查找").click()
+        expect(self.page.get_by_label("补充目录或文件")).not_to_be_visible()
+
+    def write(self, path, body):
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(body, encoding="utf-8")
+        return file
+
+    def test_single(self):
+        file = self.write("report.md", "# 月报设置\n\n生成工具：grill-with-docs\n版本：v0.1\n"
+                          "项目：报表中心\n送审日期：2026-12-01\n\n按自然月汇总。\n\n## 选择月份\n月初可查看上月结果。")
+        self.enter()
+        self.choose(file)
+        self.choose(file)
+        row = self.page.locator(".prd-row")
+        expect(row).to_have_count(1)
+        for value in ["月报设置", "按自然月汇总", "v0.1", "待确认", "2026-12-01"]:
+            expect(row).to_contain_text(value)
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        expect(row.locator("time")).to_be_visible()
+        row.click()
+        expect(self.page.get_by_role("dialog")).to_contain_text("月初可查看上月结果")
+        self.button("关闭阅读栏").click()
+        self.enter()
+        expect(row).to_have_count(1)
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
